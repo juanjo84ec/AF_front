@@ -1,0 +1,226 @@
+﻿@page "/campus"
+@rendermode InteractiveServer
+@using AF_front.Models
+@using AF_front.Services
+@using Microsoft.JSInterop
+@inject ApiClientService Api
+@inject IJSRuntime JS
+
+<PageTitle>Campus</PageTitle>
+
+<h1>Campus</h1>
+
+<h2>@(_idEditando is null ? "Crear campus" : "Editar campus")</h2>
+
+<EditForm Model="_nuevo"
+          OnValidSubmit="GuardarAsync"
+          FormName="CampusForm">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+
+    <div class="mb-3">
+        <label for="nombre">Nombre</label>
+        <InputText id="nombre"
+                   class="form-control"
+                   @bind-Value="_nuevo.Nombre" />
+    </div>
+
+    <div class="mb-3">
+        <label for="estado">Estado</label>
+        <InputSelect id="estado"
+                     class="form-control"
+                     @bind-Value="_nuevo.EstadoRegistro">
+            <option value="A">Activo</option>
+            <option value="I">Inactivo</option>
+        </InputSelect>
+    </div>
+
+    <button class="btn btn-primary" type="submit">
+        @(_idEditando is null ? "Guardar" : "Actualizar")
+    </button>
+
+    @if (_idEditando is not null)
+    {
+        <button class="btn btn-secondary ms-2"
+                type="button"
+                @onclick="CancelarEdicion">
+            Cancelar
+        </button>
+    }
+</EditForm>
+
+@if (_mensaje is not null)
+{
+    <p class="text-success">@_mensaje</p>
+}
+
+@if (_error is not null)
+{
+    <p class="text-danger">Error: @_error</p>
+}
+
+<h2 class="mt-4">Campus registrados</h2>
+
+@if (_cargando)
+{
+    <p>Cargando campus...</p>
+}
+else if (_campus is { Count: 0 })
+{
+    <p>No hay campus registrados.</p>
+}
+else if (_campus is not null)
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Nombre</th>
+                <th>Fecha de registro</th>
+                <th>Estado</th>
+                <th>Opciones</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var item in _campus)
+            {
+                <tr>
+                    <td>@item.IdCampus</td>
+                    <td>@item.Nombre</td>
+                    <td>@item.FechaRegistro.ToString("yyyy-MM-dd")</td>
+                    <td>@item.EstadoRegistro</td>
+                    <td>
+                        <button type="button"
+                                class="btn btn-sm btn-outline-primary"
+                                @onclick="() => Editar(item)">
+                            Editar
+                        </button>
+
+                        <button type="button"
+                                class="btn btn-sm btn-outline-danger ms-2"
+                                @onclick="() => DesactivarAsync(item.IdCampus)">
+                            Desactivar
+                        </button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private IReadOnlyList<CampusDto>? _campus;
+    private CampusWriteDto _nuevo = new();
+    private int? _idEditando;
+    private bool _cargando;
+    private string? _mensaje;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarCampusAsync();
+    }
+
+    private async Task CargarCampusAsync()
+    {
+        _cargando = true;
+
+        try
+        {
+            _campus = await Api.GetAsync<IReadOnlyList<CampusDto>>(
+                "api/campus",
+                "catalogs.read");
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private void Editar(CampusDto campus)
+    {
+        _idEditando = campus.IdCampus;
+        _nuevo = new CampusWriteDto
+        {
+            Nombre = campus.Nombre,
+            EstadoRegistro = campus.EstadoRegistro ?? "A"
+        };
+
+        _mensaje = null;
+        _error = null;
+    }
+
+    private void CancelarEdicion()
+    {
+        _idEditando = null;
+        _nuevo = new CampusWriteDto();
+        _mensaje = null;
+        _error = null;
+    }
+
+    private async Task GuardarAsync()
+    {
+        _mensaje = null;
+        _error = null;
+
+        try
+        {
+            if (_idEditando is int id)
+            {
+                var respuesta = await Api.PutAsync<CampusWriteDto, CampusDto>(
+                    $"api/campus/{id}",
+                    _nuevo,
+                    "catalogs.write");
+
+                _mensaje = respuesta.Mensaje;
+            }
+            else
+            {
+                var respuesta = await Api.PostAsync<CampusWriteDto, CampusDto>(
+                    "api/campus",
+                    _nuevo,
+                    "catalogs.write");
+
+                _mensaje = respuesta.Mensaje;
+            }
+
+            CancelarEdicion();
+            await CargarCampusAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task DesactivarAsync(int id)
+    {
+        var confirmado = await JS.InvokeAsync<bool>(
+            "confirm",
+            "¿Deseas desactivar este campus?");
+
+        if (!confirmado)
+            return;
+
+        _mensaje = null;
+        _error = null;
+
+        try
+        {
+            var respuesta = await Api.DeleteAsync<CampusDto>(
+                $"api/campus/{id}",
+                "catalogs.write");
+
+            _mensaje = respuesta.Mensaje;
+            await CargarCampusAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+}

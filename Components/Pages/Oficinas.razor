@@ -1,0 +1,252 @@
+﻿@page "/oficinas"
+@rendermode InteractiveServer
+@using AF_front.Models
+@using AF_front.Services
+@inject ApiClientService Api
+@inject IJSRuntime JS
+
+<PageTitle>Oficinas</PageTitle>
+
+<h1>Oficinas</h1>
+
+<h2>@(_idEditando is null ? "Crear oficina" : "Editar oficina")</h2>
+
+<EditForm Model="_nuevo"
+          OnValidSubmit="GuardarAsync"
+          FormName="OficinaForm">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+
+    <div class="mb-3">
+        <label for="nombre">Nombre</label>
+        <InputText id="nombre"
+                   class="form-control"
+                   @bind-Value="_nuevo.Nombre" />
+    </div>
+
+    <div class="mb-3">
+        <label for="campus">Campus</label>
+        <InputSelect id="campus"
+                     class="form-control"
+                     @bind-Value="_nuevo.IdCampus">
+            <option value="0">Seleccione un campus</option>
+            @foreach (var campus in _campus)
+            {
+                <option value="@campus.IdCampus">@campus.Nombre</option>
+            }
+        </InputSelect>
+    </div>
+
+    <div class="mb-3">
+        <label for="estado">Estado</label>
+        <InputSelect id="estado"
+                     class="form-control"
+                     @bind-Value="_nuevo.EstadoRegistro">
+            <option value="A">Activo</option>
+            <option value="I">Inactivo</option>
+        </InputSelect>
+    </div>
+
+    <button class="btn btn-primary" type="submit">
+        @(_idEditando is null ? "Guardar" : "Actualizar")
+    </button>
+
+    @if (_idEditando is not null)
+    {
+        <button class="btn btn-secondary ms-2"
+                type="button"
+                @onclick="CancelarEdicion">
+            Cancelar
+        </button>
+    }
+</EditForm>
+
+@if (_mensaje is not null)
+{
+    <p class="text-success">@_mensaje</p>
+}
+
+@if (_error is not null)
+{
+    <p class="text-danger">Error: @_error</p>
+}
+
+<h2 class="mt-4">Oficinas registradas</h2>
+
+@if (_cargando)
+{
+    <p>Cargando oficinas...</p>
+}
+else if (_oficinas is { Count: 0 })
+{
+    <p>No hay oficinas registradas.</p>
+}
+else if (_oficinas is not null)
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Nombre</th>
+                <th>Campus</th>
+                <th>Fecha</th>
+                <th>Estado</th>
+                <th>Opciones</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var oficina in _oficinas)
+            {
+                <tr>
+                    <td>@oficina.IdOficina</td>
+                    <td>@oficina.Nombre</td>
+                    <td>@oficina.Campus</td>
+                    <td>@oficina.FechaRegistro.ToString("yyyy-MM-dd")</td>
+                    <td>@oficina.EstadoRegistro</td>
+                    <td>
+                        <button type="button"
+                                class="btn btn-sm btn-outline-primary"
+                                @onclick="() => Editar(oficina)">
+                            Editar
+                        </button>
+
+                        <button type="button"
+                                class="btn btn-sm btn-outline-danger ms-2"
+                                @onclick="() => DesactivarAsync(oficina.IdOficina)">
+                            Desactivar
+                        </button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private IReadOnlyList<OficinaDto>? _oficinas;
+    private IReadOnlyList<CampusDto> _campus = [];
+    private OficinaWriteDto _nuevo = new();
+    private int? _idEditando;
+    private bool _cargando;
+    private string? _mensaje;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        _cargando = true;
+        _error = null;
+
+        try
+        {
+            _oficinas = await Api.GetAsync<IReadOnlyList<OficinaDto>>(
+                "api/oficinas",
+                "catalogs.read");
+
+            var todosLosCampus =
+                await Api.GetAsync<IReadOnlyList<CampusDto>>(
+                    "api/campus",
+                    "catalogs.read");
+
+            _campus = todosLosCampus?
+                .Where(c => c.EstadoRegistro == "A")
+                .ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private void Editar(OficinaDto oficina)
+    {
+        _idEditando = oficina.IdOficina;
+        _nuevo = new OficinaWriteDto
+        {
+            Nombre = oficina.Nombre,
+            IdCampus = oficina.IdCampus,
+            EstadoRegistro = oficina.EstadoRegistro
+        };
+
+        _mensaje = null;
+        _error = null;
+    }
+
+    private void CancelarEdicion()
+    {
+        _idEditando = null;
+        _nuevo = new OficinaWriteDto();
+        _mensaje = null;
+        _error = null;
+    }
+
+    private async Task GuardarAsync()
+    {
+        _mensaje = null;
+        _error = null;
+
+        try
+        {
+            if (_idEditando is int id)
+            {
+                var respuesta = await Api.PutAsync<OficinaWriteDto, OficinaDto>(
+                    $"api/oficinas/{id}",
+                    _nuevo,
+                    "catalogs.write");
+
+                _mensaje = respuesta.Mensaje;
+            }
+            else
+            {
+                var respuesta = await Api.PostAsync<OficinaWriteDto, OficinaDto>(
+                    "api/oficinas",
+                    _nuevo,
+                    "catalogs.write");
+
+                _mensaje = respuesta.Mensaje;
+            }
+
+            CancelarEdicion();
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task DesactivarAsync(int id)
+    {
+        var confirmado = await JS.InvokeAsync<bool>(
+            "confirm",
+            "¿Deseas desactivar esta oficina?");
+
+        if (!confirmado)
+            return;
+
+        _mensaje = null;
+        _error = null;
+
+        try
+        {
+            var respuesta = await Api.DeleteAsync<OficinaDto>(
+                $"api/oficinas/{id}",
+                "catalogs.write");
+
+            _mensaje = respuesta.Mensaje;
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+}

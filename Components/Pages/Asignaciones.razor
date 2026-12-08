@@ -1,0 +1,286 @@
+﻿@page "/asignaciones"
+@rendermode InteractiveServer
+@using AF_front.Models
+@using AF_front.Services
+@using Microsoft.JSInterop
+@inject ApiClientService Api
+@inject IJSRuntime JS
+
+<PageTitle>Asignaciones</PageTitle>
+
+<h1>Asignaciones</h1>
+
+<h2>@(_idEditando is null ? "Crear asignación" : "Editar asignación")</h2>
+
+<EditForm Model="_nuevo"
+          OnValidSubmit="GuardarAsync"
+          FormName="AsignacionForm">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+
+    <div class="mb-3">
+        <label for="equipo">Equipo</label>
+        <InputSelect id="equipo" class="form-control"
+                     @bind-Value="_nuevo.IdEquipo">
+            <option value="0">Seleccione un equipo</option>
+            @foreach (var item in _equipos)
+            {
+                <option value="@item.IdEquipo">@item.Nombre</option>
+            }
+        </InputSelect>
+    </div>
+
+    <div class="mb-3">
+        <label for="usuario">Usuario</label>
+        <InputSelect id="usuario" class="form-control"
+                     @bind-Value="_nuevo.IdUsuario">
+            <option value="0">Seleccione un usuario</option>
+            @foreach (var item in _usuarios)
+            {
+                <option value="@item.IdUsuario">@item.Usuario</option>
+            }
+        </InputSelect>
+    </div>
+
+    <div class="mb-3">
+        <label for="oficina">Oficina</label>
+        <InputSelect id="oficina" class="form-control"
+                     @bind-Value="_nuevo.IdOficina">
+            <option value="0">Seleccione una oficina</option>
+            @foreach (var item in _oficinas)
+            {
+                <option value="@item.IdOficina">@item.Nombre</option>
+            }
+        </InputSelect>
+    </div>
+
+    <div class="mb-3">
+        <label for="entrega">Fecha de entrega</label>
+        <InputDate id="entrega" class="form-control"
+                   @bind-Value="_nuevo.FechaEntrega" />
+    </div>
+
+    <div class="mb-3">
+        <label for="devolucion">Fecha de devolución</label>
+        <InputDate id="devolucion" class="form-control"
+                   @bind-Value="_nuevo.FechaDevolucion" />
+    </div>
+
+    <button class="btn btn-primary" type="submit">
+        @(_idEditando is null ? "Guardar" : "Actualizar")
+    </button>
+
+    @if (_idEditando is not null)
+    {
+        <button class="btn btn-secondary ms-2" type="button"
+                @onclick="CancelarEdicion">
+            Cancelar
+        </button>
+    }
+</EditForm>
+
+@if (_mensaje is not null)
+{
+    <p class="text-success">@_mensaje</p>
+}
+
+@if (_error is not null)
+{
+    <p class="text-danger">Error: @_error</p>
+}
+
+<h2 class="mt-4">Asignaciones registradas</h2>
+
+@if (_cargando)
+{
+    <p>Cargando asignaciones...</p>
+}
+else if (_asignaciones is { Count: 0 })
+{
+    <p>No hay asignaciones registradas.</p>
+}
+else if (_asignaciones is not null)
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Equipo</th>
+                <th>Usuario</th>
+                <th>Oficina</th>
+                <th>Entrega</th>
+                <th>Devolución</th>
+                <th>Estado</th>
+                <th>Opciones</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var item in _asignaciones)
+            {
+                <tr>
+                    <td>@item.Nombre</td>
+                    <td>@item.Usuario</td>
+                    <td>@item.Oficina</td>
+                    <td>@item.FechaEntrega.ToString("yyyy-MM-dd")</td>
+                    <td>@item.FechaDevolucion?.ToString("yyyy-MM-dd")</td>
+                    <td>@item.EstadoRegistro</td>
+                    <td>
+                        <button type="button"
+                                class="btn btn-sm btn-outline-primary"
+                                @onclick="() => Editar(item)">
+                            Editar
+                        </button>
+
+                        <button type="button"
+                                class="btn btn-sm btn-outline-danger ms-2"
+                                @onclick="() => DesactivarAsync(item.IdAsignacion)">
+                            Desactivar
+                        </button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private IReadOnlyList<AsignacionDto>? _asignaciones;
+    private IReadOnlyList<EquipoDto> _equipos = [];
+    private IReadOnlyList<UsuarioDto> _usuarios = [];
+    private IReadOnlyList<OficinaDto> _oficinas = [];
+    private AsignacionWriteDto _nuevo = new();
+    private int? _idEditando;
+    private bool _cargando;
+    private string? _mensaje;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        _cargando = true;
+        _error = null;
+
+        try
+        {
+            _asignaciones =
+                await Api.GetAsync<IReadOnlyList<AsignacionDto>>(
+                    "api/asignaciones", "assignments.read");
+
+            var equipos = await Api.GetAsync<IReadOnlyList<EquipoDto>>(
+                "api/equipos", "assets.read");
+            _equipos = equipos?
+                .Where(x => x.EstadoRegistro == "A")
+                .ToList() ?? [];
+
+            var usuarios = await Api.GetAsync<IReadOnlyList<UsuarioDto>>(
+                "api/usuarios", "users.read");
+            _usuarios = usuarios?
+                .Where(x => x.EstadoRegistro == "A")
+                .ToList() ?? [];
+
+            var oficinas = await Api.GetAsync<IReadOnlyList<OficinaDto>>(
+                "api/oficinas", "catalogs.read");
+            _oficinas = oficinas?
+                .Where(x => x.EstadoRegistro == "A")
+                .ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private void Editar(AsignacionDto item)
+    {
+        _idEditando = item.IdAsignacion;
+        _nuevo = new AsignacionWriteDto
+        {
+            IdEquipo = item.IdEquipo,
+            IdUsuario = item.IdUsuario,
+            IdOficina = item.IdOficina,
+            FechaEntrega = item.FechaEntrega,
+            FechaDevolucion = item.FechaDevolucion
+        };
+
+        _mensaje = null;
+        _error = null;
+    }
+
+    private void CancelarEdicion()
+    {
+        _idEditando = null;
+        _nuevo = new AsignacionWriteDto();
+        _mensaje = null;
+        _error = null;
+    }
+
+    private async Task GuardarAsync()
+    {
+        _mensaje = null;
+        _error = null;
+
+        try
+        {
+            if (_idEditando is int id)
+            {
+                var respuesta =
+                    await Api.PutAsync<AsignacionWriteDto, AsignacionDto>(
+                        $"api/asignaciones/{id}",
+                        _nuevo,
+                        "assignments.write");
+
+                _mensaje = respuesta.Mensaje;
+            }
+            else
+            {
+                var respuesta =
+                    await Api.PostAsync<AsignacionWriteDto, AsignacionDto>(
+                        "api/asignaciones",
+                        _nuevo,
+                        "assignments.write");
+
+                _mensaje = respuesta.Mensaje;
+            }
+
+            CancelarEdicion();
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task DesactivarAsync(int id)
+    {
+        var confirmado = await JS.InvokeAsync<bool>(
+            "confirm", "¿Deseas desactivar esta asignación?");
+
+        if (!confirmado)
+            return;
+
+        _mensaje = null;
+        _error = null;
+
+        try
+        {
+            var respuesta = await Api.DeleteAsync<AsignacionDto>(
+                $"api/asignaciones/{id}",
+                "assignments.write");
+
+            _mensaje = respuesta.Mensaje;
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+}

@@ -1,0 +1,263 @@
+﻿@page "/usuarios"
+@rendermode InteractiveServer
+@using AF_front.Models
+@using AF_front.Services
+@using Microsoft.JSInterop
+@inject ApiClientService Api
+@inject IJSRuntime JS
+
+<PageTitle>Usuarios</PageTitle>
+
+<h1>Usuarios</h1>
+
+<h2>@(_idEditando is null ? "Crear usuario" : "Editar usuario")</h2>
+
+<EditForm Model="_nuevo"
+          OnValidSubmit="GuardarAsync"
+          FormName="UsuarioForm">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+
+    <div class="mb-3">
+        <label for="usuario">Usuario</label>
+        <InputText id="usuario"
+                   class="form-control"
+                   @bind-Value="_nuevo.Usuario" />
+    </div>
+
+    <div class="mb-3">
+        <label for="password">Contraseña</label>
+        <InputText id="password"
+                   type="password"
+                   class="form-control"
+                   @bind-Value="_nuevo.Password" />
+        @if (_idEditando is not null)
+        {
+            <small>Déjala en blanco para conservar la contraseña actual.</small>
+        }
+    </div>
+
+    <div class="mb-3">
+        <label for="estado">Estado</label>
+        <InputSelect id="estado"
+                     class="form-control"
+                     @bind-Value="_nuevo.EstadoRegistro">
+            <option value="A">Activo</option>
+            <option value="I">Inactivo</option>
+        </InputSelect>
+    </div>
+
+    <button class="btn btn-primary" type="submit">
+        @(_idEditando is null ? "Guardar" : "Actualizar")
+    </button>
+
+    @if (_idEditando is not null)
+    {
+        <button class="btn btn-secondary ms-2"
+                type="button"
+                @onclick="CancelarEdicion">
+            Cancelar
+        </button>
+    }
+</EditForm>
+
+@if (_mensaje is not null)
+{
+    <p class="text-success">@_mensaje</p>
+}
+
+@if (_error is not null)
+{
+    <p class="text-danger">Error: @_error</p>
+}
+
+<h2 class="mt-4">Usuarios registrados</h2>
+
+@if (_cargando)
+{
+    <p>Cargando usuarios...</p>
+}
+else if (_usuarios is { Count: 0 })
+{
+    <p>No hay usuarios registrados.</p>
+}
+else if (_usuarios is not null)
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Usuario</th>
+                <th>Fecha de registro</th>
+                <th>Estado</th>
+                <th>Opciones</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var usuario in _usuarios)
+            {
+                <tr>
+                    <td>@usuario.IdUsuario</td>
+                    <td>@usuario.Usuario</td>
+                    <td>@usuario.FechaRegistro.ToString("yyyy-MM-dd")</td>
+                    <td>@usuario.EstadoRegistro</td>
+                    <td>
+                        <button type="button"
+                                class="btn btn-sm btn-outline-primary"
+                                @onclick="() => Editar(usuario)">
+                            Editar
+                        </button>
+
+                        <button type="button"
+                                class="btn btn-sm btn-outline-danger ms-2"
+                                @onclick="() => DesactivarAsync(usuario.IdUsuario)">
+                            Desactivar
+                        </button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private IReadOnlyList<UsuarioDto>? _usuarios;
+    private UsuarioWriteDto _nuevo = new();
+    private int? _idEditando;
+    private bool _cargando;
+    private string? _mensaje;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        _cargando = true;
+        _error = null;
+
+        try
+        {
+            _usuarios = await Api.GetAsync<IReadOnlyList<UsuarioDto>>(
+                "api/usuarios",
+                "users.read");
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private void Editar(UsuarioDto usuario)
+    {
+        _idEditando = usuario.IdUsuario;
+        _nuevo = new UsuarioWriteDto
+        {
+            Usuario = usuario.Usuario,
+            EstadoRegistro = usuario.EstadoRegistro,
+            Password = null
+        };
+
+        _mensaje = null;
+        _error = null;
+    }
+
+    private void CancelarEdicion()
+    {
+        _idEditando = null;
+        _nuevo = new UsuarioWriteDto();
+        _mensaje = null;
+        _error = null;
+    }
+
+    private async Task GuardarAsync()
+    {
+        _mensaje = null;
+        _error = null;
+
+        var password = string.IsNullOrWhiteSpace(_nuevo.Password)
+            ? null
+            : _nuevo.Password;
+
+        if (_idEditando is null && password is null)
+        {
+            _error = "La contraseña es obligatoria al crear un usuario.";
+            return;
+        }
+
+        if (password is not null && password.Length < 8)
+        {
+            _error = "La contraseña debe tener al menos 8 caracteres.";
+            return;
+        }
+
+        var datos = new UsuarioWriteDto
+        {
+            Usuario = _nuevo.Usuario.Trim(),
+            Password = password,
+            EstadoRegistro = _nuevo.EstadoRegistro
+        };
+
+        try
+        {
+            if (_idEditando is int id)
+            {
+                var respuesta = await Api.PutAsync<UsuarioWriteDto, UsuarioDto>(
+                    $"api/usuarios/{id}",
+                    datos,
+                    "users.write");
+
+                _mensaje = respuesta.Mensaje;
+            }
+            else
+            {
+                var respuesta = await Api.PostAsync<UsuarioWriteDto, UsuarioDto>(
+                    "api/usuarios",
+                    datos,
+                    "users.write");
+
+                _mensaje = respuesta.Mensaje;
+            }
+
+            CancelarEdicion();
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task DesactivarAsync(int id)
+    {
+        var confirmado = await JS.InvokeAsync<bool>(
+            "confirm",
+            "¿Deseas desactivar este usuario?");
+
+        if (!confirmado)
+            return;
+
+        _mensaje = null;
+        _error = null;
+
+        try
+        {
+            var respuesta = await Api.DeleteAsync<UsuarioDto>(
+                $"api/usuarios/{id}",
+                "users.write");
+
+            _mensaje = respuesta.Mensaje;
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+}

@@ -1,0 +1,229 @@
+﻿@page "/fabricantes"
+@rendermode InteractiveServer
+@using AF_front.Models
+@using AF_front.Services
+@using Microsoft.JSInterop
+@inject ApiClientService Api
+@inject IJSRuntime JS
+
+<PageTitle>Fabricantes</PageTitle>
+
+<h1>Fabricantes</h1>
+
+<h2>@(_idEditando is null ? "Crear fabricante" : "Editar fabricante")</h2>
+
+<EditForm Model="_nuevo"
+          OnValidSubmit="GuardarAsync"
+          FormName="FabricanteForm">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+
+    <div class="mb-3">
+        <label for="nombre">Nombre</label>
+        <InputText id="nombre"
+                   class="form-control"
+                   @bind-Value="_nuevo.Nombre" />
+    </div>
+
+    <div class="mb-3">
+        <label for="estado">Estado</label>
+        <InputSelect id="estado"
+                     class="form-control"
+                     @bind-Value="_nuevo.EstadoRegistro">
+            <option value="A">Activo</option>
+            <option value="I">Inactivo</option>
+        </InputSelect>
+    </div>
+
+    <button class="btn btn-primary" type="submit">
+        @(_idEditando is null ? "Guardar" : "Actualizar")
+    </button>
+
+    @if (_idEditando is not null)
+    {
+        <button class="btn btn-secondary ms-2"
+                type="button"
+                @onclick="CancelarEdicion">
+            Cancelar
+        </button>
+    }
+</EditForm>
+
+@if (_mensaje is not null)
+{
+    <p class="text-success">@_mensaje</p>
+}
+
+@if (_error is not null)
+{
+    <p class="text-danger">Error: @_error</p>
+}
+
+<h2 class="mt-4">Fabricantes registrados</h2>
+
+@if (_cargando)
+{
+    <p>Cargando fabricantes...</p>
+}
+else if (_fabricantes is { Count: 0 })
+{
+    <p>No hay fabricantes registrados.</p>
+}
+else if (_fabricantes is not null)
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Nombre</th>
+                <th>Fecha</th>
+                <th>Estado</th>
+                <th>Opciones</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var fabricante in _fabricantes)
+            {
+                <tr>
+                    <td>@fabricante.IdFabricante</td>
+                    <td>@fabricante.Nombre</td>
+                    <td>@fabricante.FechaRegistro.ToString("yyyy-MM-dd")</td>
+                    <td>@fabricante.EstadoRegistro</td>
+                    <td>
+                        <button type="button"
+                                class="btn btn-sm btn-outline-primary"
+                                @onclick="() => Editar(fabricante)">
+                            Editar
+                        </button>
+
+                        <button type="button"
+                                class="btn btn-sm btn-outline-danger ms-2"
+                                @onclick="() => DesactivarAsync(fabricante.IdFabricante)">
+                            Desactivar
+                        </button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private IReadOnlyList<FabricanteDto>? _fabricantes;
+    private FabricanteWriteDto _nuevo = new();
+    private int? _idEditando;
+    private bool _cargando;
+    private string? _mensaje;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        _cargando = true;
+        _error = null;
+
+        try
+        {
+            _fabricantes = await Api.GetAsync<IReadOnlyList<FabricanteDto>>(
+                "api/fabricantes",
+                "catalogs.read");
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private void Editar(FabricanteDto fabricante)
+    {
+        _idEditando = fabricante.IdFabricante;
+        _nuevo = new FabricanteWriteDto
+        {
+            Nombre = fabricante.Nombre,
+            EstadoRegistro = fabricante.EstadoRegistro
+        };
+
+        _mensaje = null;
+        _error = null;
+    }
+
+    private void CancelarEdicion()
+    {
+        _idEditando = null;
+        _nuevo = new FabricanteWriteDto();
+        _mensaje = null;
+        _error = null;
+    }
+
+    private async Task GuardarAsync()
+    {
+        _mensaje = null;
+        _error = null;
+
+        try
+        {
+            if (_idEditando is int id)
+            {
+                var respuesta =
+                    await Api.PutAsync<FabricanteWriteDto, FabricanteDto>(
+                        $"api/fabricantes/{id}",
+                        _nuevo,
+                        "catalogs.write");
+
+                _mensaje = respuesta.Mensaje;
+            }
+            else
+            {
+                var respuesta =
+                    await Api.PostAsync<FabricanteWriteDto, FabricanteDto>(
+                        "api/fabricantes",
+                        _nuevo,
+                        "catalogs.write");
+
+                _mensaje = respuesta.Mensaje;
+            }
+
+            CancelarEdicion();
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task DesactivarAsync(int id)
+    {
+        var confirmado = await JS.InvokeAsync<bool>(
+            "confirm",
+            "¿Deseas desactivar este fabricante?");
+
+        if (!confirmado)
+            return;
+
+        _mensaje = null;
+        _error = null;
+
+        try
+        {
+            var respuesta = await Api.DeleteAsync<FabricanteDto>(
+                $"api/fabricantes/{id}",
+                "catalogs.write");
+
+            _mensaje = respuesta.Mensaje;
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+}

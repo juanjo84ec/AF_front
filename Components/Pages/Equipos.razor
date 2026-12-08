@@ -1,0 +1,330 @@
+﻿@page "/equipos"
+@rendermode InteractiveServer
+@using AF_front.Models
+@using AF_front.Services
+@using Microsoft.JSInterop
+@inject ApiClientService Api
+@inject IJSRuntime JS
+
+<PageTitle>Equipos</PageTitle>
+
+<h1>Equipos</h1>
+
+<h2>@(_idEditando is null ? "Crear equipo" : "Editar equipo")</h2>
+
+<EditForm Model="_nuevo"
+          OnValidSubmit="GuardarAsync"
+          FormName="EquipoForm">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+
+    <div class="mb-3">
+        <label for="categoria">Categoría</label>
+        <InputSelect id="categoria"
+                     class="form-control"
+                     @bind-Value="_nuevo.IdCategoria">
+            <option value="0">Seleccione una categoría</option>
+            @foreach (var categoria in _categorias)
+            {
+                <option value="@categoria.IdCategoria">@categoria.Nombre</option>
+            }
+        </InputSelect>
+    </div>
+
+    <div class="mb-3">
+        <label for="fabricante">Fabricante</label>
+        <InputSelect id="fabricante"
+                     class="form-control"
+                     @bind-Value="_nuevo.IdFabricante">
+            <option value="0">Seleccione un fabricante</option>
+            @foreach (var fabricante in _fabricantes)
+            {
+                <option value="@fabricante.IdFabricante">@fabricante.Nombre</option>
+            }
+        </InputSelect>
+    </div>
+
+    <div class="mb-3">
+        <label for="patrimonial">Código patrimonial</label>
+        <InputText id="patrimonial"
+                   class="form-control"
+                   @bind-Value="_nuevo.Nombre" />
+    </div>
+
+    <div class="mb-3">
+        <label for="barras">Código de barras</label>
+        <InputText id="barras"
+                   class="form-control"
+                   @bind-Value="_nuevo.CodigoBarras" />
+    </div>
+
+    <div class="mb-3">
+        <label for="serie">Número de serie</label>
+        <InputText id="serie"
+                   class="form-control"
+                   @bind-Value="_nuevo.NumeroSerie" />
+    </div>
+
+    <div class="mb-3">
+        <label for="salida">Estado de salida</label>
+        <InputSelect id="salida"
+                     class="form-control"
+                     @bind-Value="_nuevo.EstadoSalida">
+            <option value="">Sin estado</option>
+            <option value="O">O</option>
+            <option value="D">D</option>
+            <option value="V">V</option>
+        </InputSelect>
+    </div>
+
+    <div class="mb-3">
+        <label for="estado">Estado del registro</label>
+        <InputSelect id="estado"
+                     class="form-control"
+                     @bind-Value="_nuevo.EstadoRegistro">
+            <option value="A">Activo</option>
+            <option value="I">Inactivo</option>
+        </InputSelect>
+    </div>
+
+    <button class="btn btn-primary" type="submit">
+        @(_idEditando is null ? "Guardar" : "Actualizar")
+    </button>
+
+    @if (_idEditando is not null)
+    {
+        <button class="btn btn-secondary ms-2"
+                type="button"
+                @onclick="CancelarEdicion">
+            Cancelar
+        </button>
+    }
+</EditForm>
+
+@if (_mensaje is not null)
+{
+    <p class="text-success">@_mensaje</p>
+}
+
+@if (_error is not null)
+{
+    <p class="text-danger">Error: @_error</p>
+}
+
+<h2 class="mt-4">Equipos registrados</h2>
+
+@if (_cargando)
+{
+    <p>Cargando equipos...</p>
+}
+else if (_equipos is { Count: 0 })
+{
+    <p>No hay equipos registrados.</p>
+}
+else if (_equipos is not null)
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Código patrimonial</th>
+                <th>Código de barras</th>
+                <th>Categoría</th>
+                <th>Fabricante</th>
+                <th>Serie</th>
+                <th>Estado</th>
+                <th>Opciones</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var equipo in _equipos)
+            {
+                <tr>
+                    <td>@equipo.IdEquipo</td>
+                    <td>@equipo.Nombre</td>
+                    <td>@equipo.CodigoBarras</td>
+                    <td>@equipo.Categoria</td>
+                    <td>@equipo.Fabricante</td>
+                    <td>@equipo.NumeroSerie</td>
+                    <td>@equipo.EstadoRegistro</td>
+                    <td>
+                        <button type="button"
+                                class="btn btn-sm btn-outline-primary"
+                                @onclick="() => Editar(equipo)">
+                            Editar
+                        </button>
+
+                        <button type="button"
+                                class="btn btn-sm btn-outline-danger ms-2"
+                                @onclick="() => DesactivarAsync(equipo.IdEquipo)">
+                            Desactivar
+                        </button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private IReadOnlyList<EquipoDto>? _equipos;
+    private IReadOnlyList<CategoriaDto> _categorias = [];
+    private IReadOnlyList<FabricanteDto> _fabricantes = [];
+    private EquipoWriteDto _nuevo = new();
+    private int? _idEditando;
+    private bool _cargando;
+    private string? _mensaje;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        _cargando = true;
+        _error = null;
+
+        try
+        {
+            _equipos = await Api.GetAsync<IReadOnlyList<EquipoDto>>(
+                "api/equipos",
+                "assets.read");
+
+            var categorias =
+                await Api.GetAsync<IReadOnlyList<CategoriaDto>>(
+                    "api/categorias",
+                    "catalogs.read");
+
+            _categorias = categorias?
+                .Where(c => c.EstadoRegistro == "A")
+                .ToList() ?? [];
+
+            var fabricantes =
+                await Api.GetAsync<IReadOnlyList<FabricanteDto>>(
+                    "api/fabricantes",
+                    "catalogs.read");
+
+            _fabricantes = fabricantes?
+                .Where(f => f.EstadoRegistro == "A")
+                .ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private void Editar(EquipoDto equipo)
+    {
+        _idEditando = equipo.IdEquipo;
+        _nuevo = new EquipoWriteDto
+        {
+            IdCategoria = equipo.IdCategoria,
+            IdFabricante = equipo.IdFabricante,
+            Nombre = equipo.Nombre,
+            CodigoBarras = equipo.CodigoBarras,
+            NumeroSerie = equipo.NumeroSerie,
+            EstadoSalida = equipo.EstadoSalida,
+            EstadoRegistro = equipo.EstadoRegistro
+        };
+
+        _mensaje = null;
+        _error = null;
+    }
+
+    private void CancelarEdicion()
+    {
+        _idEditando = null;
+        _nuevo = new EquipoWriteDto();
+        _mensaje = null;
+        _error = null;
+    }
+
+    private EquipoWriteDto PrepararEnvio()
+    {
+        return new EquipoWriteDto
+        {
+            IdCategoria = _nuevo.IdCategoria,
+            IdFabricante = _nuevo.IdFabricante,
+            Nombre = _nuevo.Nombre.Trim(),
+            CodigoBarras = _nuevo.CodigoBarras.Trim(),
+            NumeroSerie = string.IsNullOrWhiteSpace(_nuevo.NumeroSerie)
+                ? null
+                : _nuevo.NumeroSerie.Trim(),
+            EstadoSalida = string.IsNullOrWhiteSpace(_nuevo.EstadoSalida)
+                ? null
+                : _nuevo.EstadoSalida,
+            EstadoRegistro = _nuevo.EstadoRegistro
+        };
+    }
+
+    private async Task GuardarAsync()
+    {
+        _mensaje = null;
+        _error = null;
+
+        try
+        {
+            var datos = PrepararEnvio();
+
+            if (_idEditando is int id)
+            {
+                var respuesta = await Api.PutAsync<EquipoWriteDto, EquipoDto>(
+                    $"api/equipos/{id}",
+                    datos,
+                    "assets.write");
+
+                _mensaje = respuesta.Mensaje;
+            }
+            else
+            {
+                var respuesta = await Api.PostAsync<EquipoWriteDto, EquipoDto>(
+                    "api/equipos",
+                    datos,
+                    "assets.write");
+
+                _mensaje = respuesta.Mensaje;
+            }
+
+            CancelarEdicion();
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task DesactivarAsync(int id)
+    {
+        var confirmado = await JS.InvokeAsync<bool>(
+            "confirm",
+            "¿Deseas desactivar este equipo?");
+
+        if (!confirmado)
+            return;
+
+        _mensaje = null;
+        _error = null;
+
+        try
+        {
+            var respuesta = await Api.DeleteAsync<EquipoDto>(
+                $"api/equipos/{id}",
+                "assets.write");
+
+            _mensaje = respuesta.Mensaje;
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+}
